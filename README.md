@@ -1,0 +1,52 @@
+# RaTeQ
+
+RaTeQ is a terminal editor for LaTeX math fragments on macOS/Linux, with a live & manual preview.
+> **Status:** Active development.
+> **[v1.0.0-rc.1](https://github.com/suzuha-takaki/RaTeQ/tree/v1.0.0-rc.1)** is now available. See [Releases](https://github.com/suzuha-takaki/RaTeQ/releases) for more detail.
+
+## Quick Start
+
+Download the prebuilt archive for the target platform from [Releases](https://github.com/suzuha-takaki/RaTeQ/releases).
+
+- **macOS (Apple Silicon):** `rateq-1.0.0-beta.1-macos-arm64.tar.gz`
+- **Linux (ARM64):** `rateq-1.0.0-beta.1-linux-arm64.tar.gz`
+- **Linux (x86_64):** `rateq-1.0.0-rc.1-linux-x86_64.tar.gz`
+
+Extract the archive and run the binary:
+
+```bash
+./rateq
+```
+
+Press **Ctrl+G** for contextual Help and **Ctrl+X** to return.
+
+See the [User Guide](GUIDE.md) for commands and workflows.
+
+## Environment
+
+### Preview may not display correctly
+
+Displaying images in Preview requires a terminal that supports the graphics protocol and capabilities selected by ratatui-image. RaTeQ checks for these at launch.
+If it cannot confirm support and has no known compatible alternative, it shows a warning with a copyable issue-report template. Press **Enter** to continue.
+
+Rendering and PNG/SVG export remain available even when the terminal cannot display Preview. In the current source build, the Preview window explains when image display is unavailable.
+
+## Acknowledgements
+
+I'd like to thank the maintainers and contributors of:
+
+- [RaTeX](https://github.com/erweixin/RaTeX) for math rendering.
+- [Ratatui](https://github.com/ratatui/ratatui) for the terminal interface.
+- [ratatui-image](https://github.com/ratatui/ratatui-image) for displaying the preview.
+
+Thanks also to the authors and contributors of the other open-source libraries RaTeQ depends on.
+
+## License
+
+RaTeQ is licensed under the [MIT License](LICENSE). Third-party libraries and assets, including bundled fonts, are subject to their own licenses.
+
+## Feedback & Contributing
+
+Bug reports, ideas, and feedback are welcome via GitHub issues and releases.
+
+Build, test, and contribution details are in the [developer guide](docs/README.md).
