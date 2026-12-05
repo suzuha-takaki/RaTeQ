@@ -72,16 +72,16 @@ fn standalone_commands_do_not_create_application_data() {
 }
 
 #[test]
-fn approved_location_without_history_reports_e105() {
+fn approved_location_without_history_reports_missing_source() {
     let fixture = Fixture::new();
     fixture.approve_fixture();
     let output = fixture.run(&["--resume"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("E105"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error 408:"));
 }
 
 #[test]
-fn missing_resume_file_reports_e206_and_preserves_history() {
+fn missing_resume_file_reports_reopen_error_and_preserves_history() {
     let fixture = Fixture::new();
     let data = fixture.approve_fixture();
     let history = data.join("last-source");
@@ -89,7 +89,7 @@ fn missing_resume_file_reports_e206_and_preserves_history() {
     fs::write(&history, source.as_os_str().as_bytes()).unwrap();
     let output = fixture.run(&["--resume"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("E206"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error 506:"));
     assert_eq!(fs::read(history).unwrap(), source.as_os_str().as_bytes());
 }
 
@@ -101,7 +101,7 @@ fn invalid_resume_history_is_preserved_and_reported() {
     fs::write(&history, b"relative/file.txt").unwrap();
     let output = fixture.run(&["--resume"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("E208"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error 505:"));
     assert_eq!(fs::read(history).unwrap(), b"relative/file.txt");
 }
 
@@ -112,8 +112,8 @@ fn invalid_configuration_is_preserved_and_reported() {
     fs::write(&fixture.locator, b"relative/path").unwrap();
     let output = fixture.run(&["--resume"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("E207"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error 503:"));
     assert_eq!(fs::read(&fixture.locator).unwrap(), b"relative/path");
     let conflict = fixture.run(&["--resume", "file.txt"]);
-    assert!(String::from_utf8_lossy(&conflict.stderr).contains("E102"));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("Error 405:"));
 }

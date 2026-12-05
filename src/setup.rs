@@ -107,7 +107,7 @@ impl Setup {
                 KeyCode::Enter => {
                     let text: String = self.custom.iter().collect();
                     if text.is_empty() {
-                        self.error = "E210 ERROR: Enter an application-data directory.".into();
+                        self.error = "Error 407: Enter an application-data directory.".into();
                     } else {
                         let path = Path::new(&text);
                         match if path.is_absolute() {
@@ -122,7 +122,7 @@ impl Setup {
                                 self.scroll = 0;
                             }
                             Err(e) => {
-                                self.error = format!("E209 ERROR: Cannot set up persistence: {e}")
+                                self.error = format!("Error 504: Could not set up persistence: {e}")
                             }
                         }
                     }
@@ -385,7 +385,7 @@ pub fn run(locations: &Locations) -> io::Result<Outcome> {
                     Action::Approve(path) => match locations.approve(&path) {
                         Ok(store) => return Ok(Outcome::Enabled(store)),
                         Err(e) => {
-                            setup.error = format!("E209 ERROR: Cannot set up persistence: {e}")
+                            setup.error = format!("Error 504: Could not set up persistence: {e}")
                         }
                     },
                 },

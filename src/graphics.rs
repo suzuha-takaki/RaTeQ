@@ -22,8 +22,8 @@ use crate::ui;
 
 pub struct Warning {
     reason: &'static str,
-    detected: ProtocolType,
-    selected: ProtocolType,
+    detected: Option<ProtocolType>,
+    selected: Option<ProtocolType>,
 }
 
 // Kitty's basic graphics query does not establish support for the Unicode
@@ -104,10 +104,17 @@ fn query_placeholders(tmux: bool) -> io::Result<bool> {
     Ok(placeholder_reply(&reply))
 }
 
-pub fn detect() -> (Picker, Option<Warning>) {
-    let result = Picker::from_query_stdio();
-    let failed = result.is_err();
-    let mut picker = result.unwrap_or_else(|_| Picker::halfblocks());
+pub fn detect() -> (Option<Picker>, Option<Warning>) {
+    let Ok(mut picker) = Picker::from_query_stdio() else {
+        return (
+            None,
+            Some(Warning {
+                reason: "Graphics detection did not complete.",
+                detected: None,
+                selected: None,
+            }),
+        );
+    };
     let detected = picker.protocol_type();
     let reason = match detected {
         ProtocolType::Kitty if !query_placeholders(picker.tmux_detected()).unwrap_or(false) => {
@@ -121,16 +128,17 @@ pub fn detect() -> (Picker, Option<Warning>) {
                 Some("Kitty image placeholder support could not be confirmed.")
             }
         }
-        ProtocolType::Halfblocks if failed => Some("Graphics detection did not complete."),
         ProtocolType::Halfblocks => Some("No terminal graphics protocol was confirmed."),
         _ => None,
     };
+    let protocol = picker.protocol_type();
+    let selected = (protocol != ProtocolType::Halfblocks).then_some(protocol);
     let warning = reason.map(|reason| Warning {
         reason,
-        detected,
-        selected: picker.protocol_type(),
+        detected: Some(detected),
+        selected,
     });
-    (picker, warning)
+    (selected.map(|_| picker), warning)
 }
 
 fn clean(value: &str) -> String {
@@ -178,13 +186,23 @@ fn os_version() -> String {
 }
 
 fn report(warning: &Warning) -> Vec<String> {
+    let protocol_name = |protocol: Option<ProtocolType>| match protocol {
+        Some(protocol) => format!("{protocol:?}"),
+        None => "unavailable".into(),
+    };
     vec![
         format!("RaTeQ version: {}", env!("CARGO_PKG_VERSION")),
         format!("OS: {}", os_version()),
         format!("Terminal name: {}", variable("TERM_PROGRAM")),
         format!("Terminal version: {}", variable("TERM_PROGRAM_VERSION")),
-        format!("Detected graphics protocol: {:?}", warning.detected),
-        format!("Selected graphics protocol: {:?}", warning.selected),
+        format!(
+            "Detected graphics protocol: {}",
+            protocol_name(warning.detected)
+        ),
+        format!(
+            "Selected graphics protocol: {}",
+            protocol_name(warning.selected)
+        ),
         format!("Graphics check: {}", warning.reason),
         format!("TERM: {}", variable("TERM")),
         format!("TERM_PROGRAM: {}", variable("TERM_PROGRAM")),
@@ -195,12 +213,17 @@ fn report(warning: &Warning) -> Vec<String> {
 }
 
 pub fn show_warning(terminal: &mut DefaultTerminal, warning: &Warning) -> io::Result<()> {
+    let outcome = if warning.selected.is_some() {
+        "RaTeQ will continue with the detected preview method."
+    } else {
+        "Preview images are unavailable. Rendering and export remain available."
+    };
     let mut lines = vec![
-        "Your terminal may not support the graphics features RaTeQ needs.".to_owned(),
+        "RaTeQ could not confirm the graphics support needed for Preview.".to_owned(),
         warning.reason.to_owned(),
-        "RaTeQ will continue with the detected preview method.".to_owned(),
+        outcome.to_owned(),
         String::new(),
-        "If you encounter a problem, please report an issue at".to_owned(),
+        "Report Preview problems at".to_owned(),
         "https://github.com/suzuha-takaki/RaTeQ/issues".to_owned(),
         String::new(),
         "Copy this template and add a description or screenshot:".to_owned(),
@@ -234,7 +257,7 @@ pub fn show_warning(terminal: &mut DefaultTerminal, warning: &Warning) -> io::Re
                 .min(usize::from(u16::MAX)) as u16;
             scroll = scroll.min(max_scroll);
             frame.render_widget(
-                Paragraph::new("W401 Preview may not display correctly.")
+                Paragraph::new("Warning 301: Preview graphics support is unconfirmed.")
                     .style(Style::default().fg(Color::Yellow)),
                 title,
             );

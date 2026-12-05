@@ -28,6 +28,8 @@ use std::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+const EXPORT_REQUIRES_RENDER: &str = "Error 409: Render the source before exporting.";
+
 struct Job {
     child: Child,
     out: JoinHandle<io::Result<Vec<u8>>>,
@@ -185,7 +187,7 @@ impl App {
             .live
             .then(|| Instant::now() + Duration::from_millis(300));
     }
-    fn start(&mut self, width: u32) {
+    fn start(&mut self, width: Option<u32>) {
         if let Some(job) = self.job.take() {
             job.cancel();
         }
@@ -195,7 +197,7 @@ impl App {
         self.deadline = None;
         self.failed = false;
         self.diagnostic.clear();
-        match Job::start(self.source(), self.opts.breaking.then_some(width)) {
+        match Job::start(self.source(), width.filter(|_| self.opts.breaking)) {
             Ok(job) => self.job = Some(job),
             Err(e) => {
                 self.failed = true;
@@ -220,28 +222,34 @@ impl App {
             let job = self.job.take().unwrap();
             let out = job.out.join().ok().and_then(Result::ok).unwrap_or_default();
             let err = job.err.join().ok().and_then(Result::ok).unwrap_or_default();
+            let diagnostic = String::from_utf8_lossy(&err).trim().to_owned();
             if status.success() {
-                match render::white_image(&out) {
-                    Ok(image) => {
-                        if let Some(job) = self.reflow_job.take() {
-                            job.cancel();
-                        }
-                        self.preview = Some(image);
-                        self.retained = Some(job.source);
-                        self.render_width = job.width;
-                        self.failed_reflow_width = None;
-                        self.x = 0;
-                        self.y = 0;
-                        self.failed = false;
-                    }
-                    Err(e) => {
-                        self.failed = true;
-                        self.diagnostic = e;
-                    }
-                }
+                self.apply_render(job.source, job.width, &out, diagnostic);
             } else {
                 self.failed = true;
-                self.diagnostic = String::from_utf8_lossy(&err).trim().to_owned();
+                self.diagnostic = diagnostic;
+            }
+        }
+    }
+
+    fn apply_render(&mut self, source: String, width: Option<u32>, png: &[u8], diagnostic: String) {
+        match render::white_image(png) {
+            Ok(image) => {
+                if let Some(job) = self.reflow_job.take() {
+                    job.cancel();
+                }
+                self.preview = Some(image);
+                self.retained = Some(source);
+                self.render_width = width;
+                self.failed_reflow_width = None;
+                self.x = 0;
+                self.y = 0;
+                self.failed = false;
+                self.diagnostic = diagnostic;
+            }
+            Err(e) => {
+                self.failed = true;
+                self.diagnostic = e;
             }
         }
     }
@@ -400,9 +408,11 @@ impl App {
 
     fn export_warning(&self) -> Option<&'static str> {
         if self.retained.is_none() {
-            Some("E301 ERROR: Render a preview before exporting")
-        } else if self.failed || self.retained.as_ref().is_some_and(|s| *s != self.source()) {
-            Some("W205 WARNING: Exporting the displayed preview, which differs from the current source or predates a failed render")
+            Some(EXPORT_REQUIRES_RENDER)
+        } else if self.failed {
+            Some("Warning 303: Latest render failed. Export uses the last successful render.")
+        } else if self.retained.as_ref().is_some_and(|s| *s != self.source()) {
+            Some("Warning 303: Source changed. Export uses the last successful render.")
         } else {
             None
         }
@@ -422,16 +432,16 @@ impl App {
             FileType::Png => self
                 .retained
                 .as_deref()
-                .ok_or("E301 ERROR: Render a preview before exporting".to_string())
+                .ok_or_else(|| EXPORT_REQUIRES_RENDER.to_owned())
                 .and_then(render::export_png),
             FileType::Svg => self
                 .retained
                 .as_deref()
-                .ok_or("E301 ERROR: Render a preview before exporting".to_string())
+                .ok_or_else(|| EXPORT_REQUIRES_RENDER.to_owned())
                 .and_then(render::export_svg),
         };
         let result = contents.and_then(|bytes| {
-            std::fs::write(&path, bytes).map_err(|e| format!("E205 ERROR: Cannot write file: {e}"))
+            std::fs::write(&path, bytes).map_err(|e| format!("Error 507: Could not write file: {e}"))
         });
         if let Err(e) = result {
             self.file_entry.as_mut().unwrap().error = Some(e);
@@ -439,7 +449,7 @@ impl App {
         }
         if let Err(e) = self.files.saved(kind, &path) {
             self.file_entry.as_mut().unwrap().error =
-                Some(format!("E205 ERROR: Cannot record saved path: {e}"));
+                Some(format!("Error 508: File written, but the session could not record its path: {e}"));
             return false;
         }
         let history_warning = if kind == FileType::Source {
@@ -449,7 +459,7 @@ impl App {
                 .and_then(|store| store.record_source(&path).err())
                 .map(|e| {
                     format!(
-                        "W206 WARNING: Source saved, but resume history could not be updated: {e}"
+                        "Warning 509: Source saved, but resume history could not be updated: {e}"
                     )
                 })
         } else {
@@ -466,7 +476,7 @@ impl App {
         from_exit
     }
 }
-fn key(app: &mut App, key: KeyEvent, width: u32) -> bool {
+fn key(app: &mut App, key: KeyEvent, width: Option<u32>) -> bool {
     if key.kind != KeyEventKind::Press && key.kind != KeyEventKind::Repeat {
         return false;
     }
@@ -666,12 +676,13 @@ fn areas(
     area: Rect,
     single: bool,
     preview: bool,
+    diagnostic_lines: u16,
     entry_lines: u16,
     message_lines: u16,
 ) -> (Rect, Rect, Rect, Rect, Rect, Rect) {
     let [windows, latex, message, entry, nav] = Layout::vertical([
         Constraint::Min(0),
-        Constraint::Length(1),
+        Constraint::Length(diagnostic_lines),
         Constraint::Length(message_lines),
         Constraint::Length(entry_lines),
         Constraint::Length(1),
@@ -690,8 +701,8 @@ fn areas(
     };
     (editor, preview_area, latex, message, entry, nav)
 }
-fn preview_width(area: Rect, picker: &Picker) -> u32 {
-    u32::from(area.width.saturating_sub(2).max(1)) * u32::from(picker.font_size().width.max(1))
+fn preview_width(columns: u16, picker: &Picker) -> u32 {
+    u32::from(columns.saturating_sub(2).max(1)) * u32::from(picker.font_size().width.max(1))
 }
 fn candidate_text(entry: &FileEntry) -> Option<String> {
     entry.candidates.as_ref().map(|candidates| {
@@ -735,7 +746,7 @@ fn entry_lines(app: &App, area: Rect) -> u16 {
 }
 fn interaction_message(app: &App) -> String {
     match app.mode {
-        Mode::Exit => "W501 WARNING: Answering \"No\" will destroy changes made".to_owned(),
+        Mode::Exit => "Warning 308: Exiting without saving will discard unsaved changes.".to_owned(),
         Mode::Export => app.export_warning().unwrap_or("").to_owned(),
         Mode::File => {
             let entry = app.file_entry.as_ref().unwrap();
@@ -856,7 +867,7 @@ fn help_text(app: &App) -> String {
                 "Ctrl+X         Cancel",
             ]);
             if app.retained.is_none() {
-                lines.extend(["", "Render a preview before exporting."]);
+                lines.extend(["", "Render the source before exporting."]);
             }
         }
         Mode::Exit => lines.extend([
@@ -904,17 +915,20 @@ fn draw_help(frame: &mut ratatui::Frame, app: &mut App) {
     );
 }
 
-fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: &Picker) {
+fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
     if app.help.is_some() {
         draw_help(frame, app);
         return;
     }
+    let area = frame.area();
+    let diagnostic = Paragraph::new(format!("LaTeX: {}", app.diagnostic)).wrap(Wrap { trim: false });
     let (editor, preview, latex, message, entry, nav) = areas(
-        frame.area(),
+        area,
         app.opts.single,
         app.single_preview,
-        entry_lines(app, frame.area()),
-        message_lines(app, frame.area().width),
+        diagnostic.line_count(area.width.max(1)).clamp(1, 4) as u16,
+        entry_lines(app, area),
+        message_lines(app, area.width),
     );
     let too_small = if app.opts.single {
         editor.height.max(preview.height) < 3
@@ -972,32 +986,40 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: &Picker) {
             .borders(Borders::ALL);
         let inner = block.inner(preview);
         frame.render_widget(block, preview);
-        if let Some(img) = &app.preview {
-            if inner.width > 0 && inner.height > 0 {
-                let w = u32::from(inner.width) * u32::from(picker.font_size().width.max(1));
-                let h = u32::from(inner.height) * u32::from(picker.font_size().height.max(1));
-                app.x = app.x.min(img.width().saturating_sub(w));
-                app.y = app.y.min(img.height().saturating_sub(h));
-                let crop = img.crop_imm(
-                    app.x,
-                    app.y,
-                    w.min(img.width() - app.x),
-                    h.min(img.height() - app.y),
-                );
-                let mut state = picker.new_resize_protocol(crop);
-                frame.render_stateful_widget(
-                    StatefulImage::new().resize(Resize::Crop(None)),
-                    inner,
-                    &mut state,
-                );
+        if let Some(picker) = picker {
+            if let Some(img) = &app.preview {
+                if inner.width > 0 && inner.height > 0 {
+                    let w = u32::from(inner.width) * u32::from(picker.font_size().width.max(1));
+                    let h = u32::from(inner.height) * u32::from(picker.font_size().height.max(1));
+                    app.x = app.x.min(img.width().saturating_sub(w));
+                    app.y = app.y.min(img.height().saturating_sub(h));
+                    let crop = img.crop_imm(
+                        app.x,
+                        app.y,
+                        w.min(img.width() - app.x),
+                        h.min(img.height() - app.y),
+                    );
+                    let mut state = picker.new_resize_protocol(crop);
+                    frame.render_stateful_widget(
+                        StatefulImage::new().resize(Resize::Crop(None)),
+                        inner,
+                        &mut state,
+                    );
+                }
+            } else if !app.opts.live && app.job.is_none() && !app.failed {
+                frame.render_widget(Paragraph::new("PRESS ENTER TO SEE PREVIEW"), inner);
             }
-        } else if !app.opts.live && app.job.is_none() && !app.failed {
-            frame.render_widget(Paragraph::new("PRESS ENTER TO SEE PREVIEW"), inner);
+        } else {
+            frame.render_widget(
+                Paragraph::new("This terminal does not support preview graphics.")
+                    .wrap(Wrap { trim: true }),
+                inner,
+            );
         }
     }
-    frame.render_widget(Paragraph::new(format!("LaTeX: {}", app.diagnostic)), latex);
+    frame.render_widget(diagnostic, latex);
     let msg = if too_small && app.mode == Mode::Edit {
-        "W403 WARNING: Terminal too small. Please resize.".to_owned()
+        "Warning 302: Terminal too small. Resize to continue.".to_owned()
     } else {
         interaction_message(app)
     };
@@ -1089,7 +1111,7 @@ pub(crate) fn below_minimum(width: u16, height: u16) -> bool {
 pub(crate) fn draw_resize(frame: &mut ratatui::Frame) {
     let area = frame.area();
     let text = format!(
-        "W403 WARNING: Terminal too small. Please resize.\nMinimum: {MIN_COLUMNS} columns and {MIN_ROWS} rows.\nCurrent size: {} columns and {} rows.",
+        "Warning 302: Terminal too small. Resize to continue.\nMinimum: {MIN_COLUMNS} columns and {MIN_ROWS} rows.\nCurrent size: {} columns and {} rows.",
         area.width, area.height
     );
     frame.render_widget(
@@ -1100,7 +1122,7 @@ pub(crate) fn draw_resize(frame: &mut ratatui::Frame) {
     );
 }
 
-fn handle_event(app: &mut App, event: Event, width: u32, too_small: bool) -> bool {
+fn handle_event(app: &mut App, event: Event, width: Option<u32>, too_small: bool) -> bool {
     if too_small {
         return false;
     }
@@ -1158,31 +1180,24 @@ pub fn run(
                 app.finish();
                 terminal.draw(draw_resize)?;
                 if event::poll(Duration::from_millis(30))? {
-                    handle_event(&mut app, event::read()?, 0, true);
+                    handle_event(&mut app, event::read()?, None, true);
                 }
                 continue;
             }
-            let (_, p, _, _, _, _) = areas(
-                Rect::new(0, 0, size.width, size.height),
-                app.opts.single,
-                app.single_preview,
-                entry_lines(&app, Rect::new(0, 0, size.width, size.height)),
-                message_lines(&app, size.width),
-            );
-            // In single Editor view, use the width that the Preview will have.
-            let width = if p.width == 0 {
-                u32::from(size.width.saturating_sub(2).max(1))
-                    * u32::from(picker.font_size().width.max(1))
-            } else {
-                preview_width(p, &picker)
-            };
+            let width = picker
+                .as_ref()
+                .map(|picker| preview_width(size.width, picker));
             app.finish();
-            app.finish_reflow(width);
+            if let Some(width) = width {
+                app.finish_reflow(width);
+            }
             if app.deadline.is_some_and(|d| Instant::now() >= d) {
                 app.start(width);
             }
-            app.schedule_reflow(width);
-            terminal.draw(|f| draw(f, &mut app, &picker))?;
+            if let Some(width) = width {
+                app.schedule_reflow(width);
+            }
+            terminal.draw(|f| draw(f, &mut app, picker.as_ref()))?;
             if event::poll(Duration::from_millis(30))?
                 && handle_event(&mut app, event::read()?, width, false)
             {
@@ -1209,7 +1224,7 @@ pub fn run(
 mod tests {
     use super::*;
     fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> bool {
-        key(app, KeyEvent::new(code, modifiers), 400)
+        key(app, KeyEvent::new(code, modifiers), Some(400))
     }
     fn path(app: &mut App, path: &std::path::Path) {
         let entry = app.file_entry.as_mut().unwrap();
@@ -1232,7 +1247,7 @@ mod tests {
         assert!(!handle_event(
             &mut app,
             Event::Paste("unexpected".into()),
-            400,
+            Some(400),
             false
         ));
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
@@ -1266,11 +1281,11 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 5)).unwrap();
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         press(&mut app, KeyCode::PageDown, KeyModifiers::NONE);
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         assert!(app.help.as_ref().unwrap().scroll > 0);
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
@@ -1287,11 +1302,11 @@ mod tests {
         app.open_file(FileType::Source, false);
         let path = app.file_entry.as_ref().unwrap().path();
         let event = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(!handle_event(&mut app, event, 0, true));
+        assert!(!handle_event(&mut app, event, None, true));
         assert!(!handle_event(
             &mut app,
             Event::Paste("lost".into()),
-            0,
+            None,
             true
         ));
         assert!(app.mode == Mode::File);
@@ -1308,7 +1323,7 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(screen.contains("W403"));
+        assert!(screen.contains("Warning 302:"));
         assert!(screen.contains("80 columns and 24 rows"));
     }
     #[test]
@@ -1375,7 +1390,7 @@ mod tests {
         key(
             &mut app,
             KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
-            100,
+            Some(100),
         );
         assert_eq!(app.source(), "x");
     }
@@ -1451,28 +1466,51 @@ mod tests {
         press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "x");
         assert_eq!(app.initial, "x");
-        assert!(app.message.contains("W206"));
+        assert!(app.message.contains("Warning 509:"));
         assert!(app.mode == Mode::Edit);
         app.insert("y");
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
         press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
         assert!(press(&mut app, KeyCode::Enter, KeyModifiers::NONE));
-        assert!(app.exit_warning.as_deref().unwrap().contains("W206"));
+        assert!(app.exit_warning.as_deref().unwrap().contains("Warning 509:"));
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "xy");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn exports_retained_source_and_blocks_unrendered_export() {
+    fn exports_retained_source_when_preview_graphics_are_unavailable() {
         let dir = std::env::temp_dir().join(format!("rateq-ui-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let mut app = App::new(Options::default(), "current".into());
+        let source = r"\frac{1}{2}";
+        let mut app = App::new(Options::default(), source.into());
         press(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
-        assert!(app.export_warning().unwrap().contains("E301"));
+        assert!(app.export_warning().unwrap().contains("Error 409:"));
         press(&mut app, KeyCode::Char('p'), KeyModifiers::NONE);
         assert!(app.mode == Mode::Export);
-        app.retained = Some(r"\frac{1}{2}".into());
-        assert!(app.export_warning().unwrap().contains("W205"));
+        press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
+        let rendered = render::png(source, None).unwrap();
+        app.apply_render(
+            source.into(),
+            None,
+            &rendered,
+            "First nonfatal warning\nSecond nonfatal warning".into(),
+        );
+        assert_eq!(app.status(), "Current");
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(MIN_COLUMNS, MIN_ROWS))
+                .unwrap();
+        terminal.draw(|frame| draw(frame, &mut app, None)).unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("This terminal does not support preview graphics."));
+        assert!(screen.contains("LaTeX: First nonfatal warning"));
+        assert!(screen.contains("Second nonfatal warning"));
+
+        app.insert("x");
+        assert!(app.diagnostic.is_empty());
+        press(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
+        assert!(app.export_warning().unwrap().contains("Source changed."));
+        app.failed = true;
+        assert!(app.export_warning().unwrap().contains("Latest render failed."));
         press(&mut app, KeyCode::Char('p'), KeyModifiers::NONE);
         let png = dir.join("old.png");
         path(&mut app, &png);
@@ -1507,7 +1545,7 @@ mod tests {
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 30)).unwrap();
             terminal
-                .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+                .draw(|frame| draw(frame, &mut app, None))
                 .unwrap();
             let buffer = terminal.backend().buffer();
             let screen: String = (0..buffer.area.height)
@@ -1518,7 +1556,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            for warning in ["W201", "W202", "W203", "W205"] {
+            for warning in ["Warning 304:", "Warning 305:", "Warning 306:", "Warning 303:"] {
                 assert!(
                     screen.contains(warning),
                     "{warning} missing at width {width}:\n{screen}"
@@ -1526,8 +1564,8 @@ mod tests {
             }
             let normalized = screen.split_whitespace().collect::<Vec<_>>().join(" ");
             assert!(
-                normalized.contains("predates a failed render"),
-                "W205 was clipped at width {width}:\n{screen}"
+                normalized.contains("Source changed. Export uses the last successful render."),
+                "Warning 303: was clipped at width {width}:\n{screen}"
             );
         }
         std::fs::remove_dir_all(dir).unwrap();
@@ -1550,7 +1588,7 @@ mod tests {
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(MIN_COLUMNS, MIN_ROWS))
                 .unwrap();
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         let buffer = terminal.backend().buffer();
         let screen = (0..buffer.area.height)
@@ -1562,10 +1600,10 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         for value in [
-            "W201",
-            "W202",
-            "W203",
-            "W205",
+            "Warning 304:",
+            "Warning 305:",
+            "Warning 306:",
+            "Warning 303:",
             "File Type: PNG",
             "File to write:",
             "ENTER Complete",
@@ -1579,7 +1617,7 @@ mod tests {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
-            .contains("predates a failed render"));
+            .contains("Source changed. Export uses the last successful render."));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1597,9 +1635,9 @@ mod tests {
             "original".into(),
         );
         press(&mut app, KeyCode::Char('s'), KeyModifiers::CONTROL);
-        assert!(interaction_message(&app).contains("W201"));
+        assert!(interaction_message(&app).contains("Warning 304:"));
         press(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
-        assert!(interaction_message(&app).contains("E203"));
+        assert!(interaction_message(&app).contains("Error 410:"));
         assert!(!press(&mut app, KeyCode::Enter, KeyModifiers::NONE));
         assert!(app.mode == Mode::File);
         let changed = dir.join("renamed source.txt");
@@ -1607,12 +1645,12 @@ mod tests {
             press(&mut app, KeyCode::Char(c), KeyModifiers::NONE);
         }
         let message = interaction_message(&app);
-        assert!(message.contains("W202"));
-        assert!(message.contains("W203"));
+        assert!(message.contains("Warning 305:"));
+        assert!(message.contains("Warning 306:"));
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 24)).unwrap();
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         let buffer = terminal.backend().buffer();
         let screen = (0..buffer.area.height)
@@ -1623,8 +1661,8 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(screen.contains("W202"));
-        assert!(screen.contains("W203"));
+        assert!(screen.contains("Warning 305:"));
+        assert!(screen.contains("Warning 306:"));
         assert!(!changed.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1655,7 +1693,7 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 24)).unwrap();
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         let screen = |terminal: &ratatui::Terminal<ratatui::backend::TestBackend>| {
             let buffer = terminal.backend().buffer();
@@ -1673,7 +1711,7 @@ mod tests {
             press(&mut app, KeyCode::Down, KeyModifiers::NONE);
         }
         terminal
-            .draw(|frame| draw(frame, &mut app, &Picker::halfblocks()))
+            .draw(|frame| draw(frame, &mut app, None))
             .unwrap();
         assert!(screen(&terminal).contains("alpha-11.txt"));
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);

@@ -40,7 +40,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             _ => "'rateq -v'",
         };
         return Err(format!(
-            "E106 error: help and version must each be run on their own\nDid you mean {hint}?"
+            "Error 401: Run help or version on its own.\nTry {hint}."
         ));
     }
     let mut opt = Options::default();
@@ -48,7 +48,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     for arg in args {
         if positional {
             if opt.file.replace(arg.into()).is_some() {
-                return Err("E104 error: only one filename may be provided".into());
+                return Err("Error 403: Only one source filename is allowed.".into());
             }
             continue;
         }
@@ -69,21 +69,23 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 "-b" | "--break" => opt.breaking = true,
                 "-r" | "--resume" => opt.resume = true,
                 s if s.starts_with('-') && s != "-" => {
-                    return Err(format!("E103 error: unknown option {s}"))
+                    return Err(format!("Error 402: Unknown option: {s}"))
                 }
                 _ => {
                     if opt.file.replace(PathBuf::from(&flag)).is_some() {
-                        return Err("E104 error: only one filename may be provided".into());
+                        return Err("Error 403: Only one source filename is allowed.".into());
                     }
                 }
             }
         }
     }
     if opt.live && opt.single {
-        return Err("E101 error: --live (-l) cannot be combined with --single (-s)".into());
+        return Err(
+            "Error 404: Live rendering requires double-window mode. Remove --live (-l) or --single (-s).".into(),
+        );
     }
     if opt.resume && opt.file.is_some() {
-        return Err("E102 error: --resume (-r) cannot be combined with a filename".into());
+        return Err("Error 405: Use --resume (-r) or specify a source filename.".into());
     }
     Ok(Command::Run(opt))
 }
@@ -99,9 +101,10 @@ mod tests {
         assert!(parse(&args(&["--help", "--bad"]))
             .err()
             .unwrap()
-            .contains("E106"));
-        assert!(parse(&args(&["-ls"])).err().unwrap().contains("E101"));
-        assert!(parse(&args(&["-r", "x"])).err().unwrap().contains("E102"));
-        assert!(parse(&args(&["x", "y"])).err().unwrap().contains("E104"));
+            .contains("Error 401:"));
+        assert!(parse(&args(&["-ls"])).err().unwrap().contains("Error 404:"));
+        assert!(parse(&args(&["-r", "x"])).err().unwrap().contains("Error 405:"));
+        assert!(parse(&args(&["x", "y"])).err().unwrap().contains("Error 403:"));
+        assert!(parse(&args(&["--bad"])).err().unwrap().contains("Error 402:"));
     }
 }

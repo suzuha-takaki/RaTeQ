@@ -14,18 +14,17 @@ use std::{
 
 fn decode(bytes: Vec<u8>) -> Result<String, String> {
     if bytes.contains(&0) {
-        return Err("E201 error: RaTeQ edits text; binary input is not supported".into());
+        return Err("Error 406: Source file contains a NUL byte. Use a UTF-8 text file.".into());
     }
-    let text = String::from_utf8(bytes).map_err(|_| {
-        "E201 error: RaTeQ edits UTF-8 text; binary input is not supported".to_string()
-    })?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| "Error 406: Source file contains invalid UTF-8.".to_owned())?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
 }
 fn load(path: &Path) -> Result<String, String> {
     match fs::read(path) {
         Ok(bytes) => decode(bytes),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(format!("error: cannot open {}: {e}", path.display())),
+        Err(e) => Err(format!("Error 501: Could not open {}: {e}", path.display())),
     }
 }
 fn run() -> Result<(), String> {
@@ -54,7 +53,7 @@ fn run() -> Result<(), String> {
                 Ok(locations) => Some(locations),
                 Err(e) if options.resume => {
                     return Err(format!(
-                        "E207 error: cannot locate persistence configuration: {e}"
+                        "Error 503: Could not locate persistence configuration: {e}"
                     ))
                 }
                 Err(_) => None,
@@ -67,12 +66,12 @@ fn run() -> Result<(), String> {
                 Ok(store) => store.flatten(),
                 Err(e) if options.resume => {
                     return Err(format!(
-                        "E207 error: cannot read persistence configuration: {e}"
+                        "Error 503: Could not read persistence configuration: {e}"
                     ))
                 }
                 Err(e) => {
                     startup_message =
-                        Some(format!("W207 WARNING: Resume history is unavailable: {e}"));
+                        Some(format!("Warning 502: Persistence is unavailable for this session: {e}"));
                     None
                 }
             };
@@ -95,10 +94,10 @@ fn run() -> Result<(), String> {
                     .as_ref()
                     .expect("resume requires enabled persistence")
                     .last_source()
-                    .map_err(|e| format!("E208 error: cannot read resume history: {e}"))?
-                    .ok_or("E105 error: no saved source file to resume\nSave a source in a regular session to establish resume history.")?;
+                    .map_err(|e| format!("Error 505: Could not read resume history: {e}"))?
+                    .ok_or("Error 408: No saved source to resume.\nSave a source in a regular session to establish resume history.")?;
                 let bytes = fs::read(&source_path).map_err(|e| {
-                    format!("E206 error: cannot reopen {}: {e}", source_path.display())
+                    format!("Error 506: Could not reopen {}: {e}", source_path.display())
                 })?;
                 let source = decode(bytes)?;
                 options.file = Some(source_path);
@@ -132,7 +131,11 @@ mod tests {
         fs::write(&p, b"\xef\xbb\xbfx").unwrap();
         assert_eq!(load(&p).unwrap(), "x");
         fs::write(&p, b"a\0b").unwrap();
-        assert!(load(&p).unwrap_err().contains("E201"));
-        fs::remove_file(p).unwrap();
+        assert!(load(&p).unwrap_err().starts_with("Error 406:"));
+        fs::write(&p, b"\xff").unwrap();
+        assert!(load(&p).unwrap_err().starts_with("Error 406:"));
+        fs::remove_file(&p).unwrap();
+        assert!(load(&p).unwrap().is_empty());
+        assert!(load(p.parent().unwrap()).unwrap_err().starts_with("Error 501:"));
     }
 }

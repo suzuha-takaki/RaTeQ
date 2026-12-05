@@ -67,31 +67,31 @@ impl Files {
         kind: FileType,
     ) -> Result<(PathBuf, Vec<&'static str>), &'static str> {
         if text.is_empty() || text.ends_with('/') {
-            return Err("E203 ERROR: Enter a file path");
+            return Err("Error 410: Enter a filename.");
         }
         let path = absolute(&self.cwd, Path::new(text));
         if path.is_dir() || path.file_name().is_none() {
-            return Err("E203 ERROR: Enter a file path");
+            return Err("Error 410: Enter a filename.");
         }
         if let Some(ext) = kind.extension() {
             if path.extension().and_then(|s| s.to_str()) != Some(ext) {
                 return Err(
-                    "E202 ERROR: The file extension does not match the selected export format",
+                    "Error 411: Use a filename extension that matches the export format.",
                 );
             }
         }
-        let parent = path.parent().ok_or("E203 ERROR: Enter a file path")?;
+        let parent = path.parent().ok_or("Error 410: Enter a filename.")?;
         if !parent.is_dir() {
-            return Err("E204 ERROR: The destination directory does not exist");
+            return Err("Error 412: Destination directory unavailable. Choose an existing directory.");
         }
         let dest = normalized(&path)
-            .map_err(|_| "E204 ERROR: The destination directory does not exist")?;
+            .map_err(|_| "Error 412: Destination directory unavailable. Choose an existing directory.")?;
         let mut warnings = Vec::new();
         if path.exists() {
-            warnings.push("W201 WARNING: This file already exists and will be overwritten");
+            warnings.push("Warning 304: Destination exists. Submitting will overwrite it.");
         }
         if text.contains(' ') {
-            warnings.push("W202 WARNING: This path includes a space");
+            warnings.push("Warning 305: Path contains a space.");
         }
         let acknowledged = self.acknowledged[kind.index()].as_ref() == Some(&dest);
         if !acknowledged {
@@ -107,10 +107,10 @@ impl Files {
             };
             if self.launch.as_ref().is_some_and(|p| differs(p)) {
                 warnings
-                    .push("W203 WARNING: The output name differs from the file opened at launch");
+                    .push("Warning 306: Output name or directory differs from the launch file.");
             } else if kind != FileType::Source && self.current.as_ref().is_some_and(|p| differs(p))
             {
-                warnings.push("W204 WARNING: The filename does not match the source file");
+                warnings.push("Warning 307: Export name or directory differs from the current source.");
             }
         }
         Ok((path, warnings))
@@ -273,7 +273,7 @@ mod tests {
             .unwrap()
             .1
             .iter()
-            .any(|w| w.contains("W203")));
+            .any(|w| w.contains("Warning 306:")));
         fs::write(&changed, "x").unwrap();
         files.saved(FileType::Source, &changed).unwrap();
         assert!(!files
@@ -281,14 +281,14 @@ mod tests {
             .unwrap()
             .1
             .iter()
-            .any(|w| w.contains("W203")));
+            .any(|w| w.contains("Warning 306:")));
         let export = dir.join("changed.png");
         assert!(files
             .validate(export.to_str().unwrap(), FileType::Png)
             .unwrap()
             .1
             .iter()
-            .any(|w| w.contains("W203")));
+            .any(|w| w.contains("Warning 306:")));
         fs::write(&export, "x").unwrap();
         files.saved(FileType::Png, &export).unwrap();
         assert!(!files
@@ -296,13 +296,13 @@ mod tests {
             .unwrap()
             .1
             .iter()
-            .any(|w| w.contains("W203")));
+            .any(|w| w.contains("Warning 306:")));
         assert!(files
             .validate(dir.join("changed.svg").to_str().unwrap(), FileType::Svg)
             .unwrap()
             .1
             .iter()
-            .any(|w| w.contains("W203")));
+            .any(|w| w.contains("Warning 306:")));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -317,22 +317,22 @@ mod tests {
         assert!(files
             .validate("", FileType::Source)
             .unwrap_err()
-            .contains("E203"));
+            .contains("Error 410:"));
         assert!(files
             .validate("child/", FileType::Source)
             .unwrap_err()
-            .contains("E203"));
+            .contains("Error 410:"));
         assert!(files
             .validate("out.svg", FileType::Png)
             .unwrap_err()
-            .contains("E202"));
+            .contains("Error 411:"));
         assert!(files
             .validate("missing/out.png", FileType::Png)
             .unwrap_err()
-            .contains("E204"));
+            .contains("Error 412:"));
         let (_, warnings) = files.validate("alpha one.txt", FileType::Source).unwrap();
-        assert!(warnings.iter().any(|w| w.contains("W201")));
-        assert!(warnings.iter().any(|w| w.contains("W202")));
+        assert!(warnings.iter().any(|w| w.contains("Warning 304:")));
+        assert!(warnings.iter().any(|w| w.contains("Warning 305:")));
         assert_eq!(common_prefix(&files.complete("alpha")), "alpha ");
         assert_eq!(common_prefix(&files.complete("chi")), "child/");
         fs::remove_dir_all(dir).unwrap();
