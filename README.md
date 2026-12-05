@@ -10,6 +10,7 @@ Download the prebuilt archive for the target platform from [Releases](https://gi
 
 - **macOS (Apple Silicon):** `rateq-1.0.0-beta.1-macos-arm64.tar.gz`
 - **Linux (ARM64):** `rateq-1.0.0-beta.1-linux-arm64.tar.gz`
+- **Linux (x86_64):** `rateq-1.0.0-rc.1-linux-x86_64.tar.gz`
 
 Extract the archive and run the binary:
 
