@@ -15,13 +15,14 @@ use ratatui::{
         execute,
     },
     layout::{Constraint, Layout, Rect},
-    style::{Color, Style},
-    text::Line,
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
     widgets::{Block, Borders, Paragraph, Wrap},
 };
 use ratatui_image::{picker::Picker, Resize, StatefulImage};
 use std::{
     io::{self, Read, Write},
+    ops::Range,
     process::{Child, Command, Stdio},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -35,13 +36,11 @@ struct Job {
     out: JoinHandle<io::Result<Vec<u8>>>,
     err: JoinHandle<io::Result<Vec<u8>>>,
     source: String,
-    width: Option<u32>,
 }
 impl Job {
-    fn start(source: String, width: Option<u32>) -> io::Result<Self> {
+    fn start(source: String) -> io::Result<Self> {
         let mut child = Command::new(std::env::current_exe()?)
             .arg("--internal-render")
-            .arg(width.unwrap_or(0).to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -68,7 +67,6 @@ impl Job {
             out,
             err,
             source,
-            width,
         })
     }
     fn cancel(mut self) {
@@ -117,12 +115,10 @@ struct App {
     cursor: usize,
     initial: String,
     edit_scroll: (u16, u16),
+    editor_columns: Option<usize>,
     preview: Option<DynamicImage>,
     retained: Option<String>,
-    render_width: Option<u32>,
     job: Option<Job>,
-    reflow_job: Option<Job>,
-    failed_reflow_width: Option<u32>,
     deadline: Option<Instant>,
     failed: bool,
     diagnostic: String,
@@ -133,6 +129,7 @@ struct App {
     exit_warning: Option<String>,
     file_entry: Option<FileEntry>,
     search: String,
+    found_match: bool,
     message: String,
     single_preview: bool,
     x: u32,
@@ -150,12 +147,10 @@ impl App {
             cursor: 0,
             initial: source,
             edit_scroll: (0, 0),
+            editor_columns: None,
             preview: None,
             retained: None,
-            render_width: None,
             job: None,
-            reflow_job: None,
-            failed_reflow_width: None,
             deadline: None,
             failed: false,
             diagnostic: String::new(),
@@ -166,6 +161,7 @@ impl App {
             exit_warning: None,
             file_entry: None,
             search: String::new(),
+            found_match: false,
             message: String::new(),
             single_preview: false,
             x: 0,
@@ -187,17 +183,14 @@ impl App {
             .live
             .then(|| Instant::now() + Duration::from_millis(300));
     }
-    fn start(&mut self, width: Option<u32>) {
+    fn start(&mut self) {
         if let Some(job) = self.job.take() {
-            job.cancel();
-        }
-        if let Some(job) = self.reflow_job.take() {
             job.cancel();
         }
         self.deadline = None;
         self.failed = false;
         self.diagnostic.clear();
-        match Job::start(self.source(), width.filter(|_| self.opts.breaking)) {
+        match Job::start(self.source()) {
             Ok(job) => self.job = Some(job),
             Err(e) => {
                 self.failed = true;
@@ -224,7 +217,7 @@ impl App {
             let err = job.err.join().ok().and_then(Result::ok).unwrap_or_default();
             let diagnostic = String::from_utf8_lossy(&err).trim().to_owned();
             if status.success() {
-                self.apply_render(job.source, job.width, &out, diagnostic);
+                self.apply_render(job.source, &out, diagnostic);
             } else {
                 self.failed = true;
                 self.diagnostic = diagnostic;
@@ -232,16 +225,11 @@ impl App {
         }
     }
 
-    fn apply_render(&mut self, source: String, width: Option<u32>, png: &[u8], diagnostic: String) {
+    fn apply_render(&mut self, source: String, png: &[u8], diagnostic: String) {
         match render::white_image(png) {
             Ok(image) => {
-                if let Some(job) = self.reflow_job.take() {
-                    job.cancel();
-                }
                 self.preview = Some(image);
                 self.retained = Some(source);
-                self.render_width = width;
-                self.failed_reflow_width = None;
                 self.x = 0;
                 self.y = 0;
                 self.failed = false;
@@ -254,68 +242,6 @@ impl App {
         }
     }
 
-    fn apply_reflow(&mut self, source: &str, width: u32, current_width: u32, image: DynamicImage) {
-        if width == current_width && self.retained.as_deref() == Some(source) {
-            self.preview = Some(image);
-            self.render_width = Some(width);
-            self.failed_reflow_width = None;
-        }
-    }
-
-    fn finish_reflow(&mut self, current_width: u32) {
-        let done = match self.reflow_job.as_mut().map(|job| job.child.try_wait()) {
-            Some(Ok(Some(status))) => Some(status),
-            Some(Err(_)) => {
-                if let Some(job) = self.reflow_job.take() {
-                    self.failed_reflow_width = job.width;
-                    job.cancel();
-                }
-                None
-            }
-            _ => None,
-        };
-        if let Some(status) = done {
-            let job = self.reflow_job.take().unwrap();
-            let output = job.out.join().ok().and_then(Result::ok).unwrap_or_default();
-            let _ = job.err.join();
-            if let Some(width) = job.width {
-                if status.success() {
-                    match render::white_image(&output) {
-                        Ok(image) => self.apply_reflow(&job.source, width, current_width, image),
-                        Err(_) => self.failed_reflow_width = Some(width),
-                    }
-                } else {
-                    self.failed_reflow_width = Some(width);
-                }
-            }
-        }
-    }
-
-    fn schedule_reflow(&mut self, width: u32) {
-        if !self.opts.breaking || self.job.is_some() || self.deadline.is_some() {
-            return;
-        }
-        if self
-            .reflow_job
-            .as_ref()
-            .is_some_and(|job| job.width != Some(width))
-        {
-            self.reflow_job.take().unwrap().cancel();
-        }
-        let Some(source) = self.retained.as_ref() else {
-            return;
-        };
-        if self.render_width == Some(width)
-            || self.failed_reflow_width == Some(width)
-            || self.reflow_job.is_some()
-        {
-            return;
-        }
-        match Job::start(source.clone(), Some(width)) {
-            Ok(job) => self.reflow_job = Some(job),
-            Err(_) => self.failed_reflow_width = Some(width),
-        }
-    }
     fn status(&self) -> &'static str {
         if self.job.is_some() {
             "Rendering"
@@ -337,57 +263,136 @@ impl App {
             self.changed();
         }
     }
-    fn line_col(&self) -> (usize, usize) {
-        let before = &self.chars[..self.cursor];
-        let row = before.iter().filter(|&&c| c == '\n').count();
-        let start = before.iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
-        (row, self.cursor - start)
+    fn editor_rows(&self) -> Vec<Range<usize>> {
+        let mut rows = Vec::new();
+        let mut offset = 0;
+        for line in self.chars.split(|&c| c == '\n') {
+            let end = offset + line.len();
+            let Some(columns) = self.editor_columns else {
+                rows.push(offset..end);
+                offset = end + 1;
+                continue;
+            };
+            let mut start = offset;
+            let mut next = start;
+            let mut used = 0;
+            let mut whitespace = None;
+            while next < end {
+                let ch = self.chars[next];
+                let width = ch.width().unwrap_or(0);
+                if used + width > columns && next > start {
+                    let boundary = whitespace.unwrap_or(next);
+                    rows.push(start..boundary);
+                    start = boundary;
+                    next = start;
+                    used = 0;
+                    whitespace = None;
+                    continue;
+                }
+                used += width;
+                next += 1;
+                if ch.is_whitespace() {
+                    whitespace = Some(next);
+                }
+            }
+            rows.push(start..end);
+            offset = end + 1;
+        }
+        rows
     }
+
+    fn editor_position(&self, rows: &[Range<usize>]) -> (usize, usize) {
+        let row = rows.partition_point(|line| line.start <= self.cursor) - 1;
+        let visible = &self.chars[rows[row].start..self.cursor];
+        let column = if self.editor_columns.is_some() {
+            visible.iter().map(|c| c.width().unwrap_or(0)).sum()
+        } else {
+            UnicodeWidthStr::width(visible.iter().collect::<String>().as_str())
+        };
+        (row, column)
+    }
+
     fn vertical(&mut self, down: bool) {
-        let (row, col) = self.line_col();
-        let starts: Vec<usize> = std::iter::once(0)
-            .chain(
-                self.chars
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, &c)| (c == '\n').then_some(i + 1)),
-            )
-            .collect();
+        let rows = self.editor_rows();
+        let (row, column) = self.editor_position(&rows);
         let target = if down {
-            row.checked_add(1).filter(|&i| i < starts.len())
+            (row + 1 < rows.len()).then_some(row + 1)
         } else {
             row.checked_sub(1)
         };
         if let Some(t) = target {
-            let end = self.chars[starts[t]..]
-                .iter()
-                .position(|&c| c == '\n')
-                .map_or(self.chars.len(), |i| starts[t] + i);
-            self.cursor = (starts[t] + col).min(end);
+            let range = &rows[t];
+            if self.editor_columns.is_none() {
+                self.cursor = (range.start + self.cursor - rows[row].start).min(range.end);
+                return;
+            }
+            let soft_break = rows.get(t + 1).is_some_and(|next| next.start == range.end);
+            let limit = range.end - usize::from(soft_break);
+            let mut next_column = 0;
+            self.cursor = range.start;
+            for ch in &self.chars[range.start..limit] {
+                next_column += ch.width().unwrap_or(0);
+                if next_column > column {
+                    break;
+                }
+                self.cursor += 1;
+            }
         }
     }
     fn find_next(&mut self) {
         if self.search.is_empty() {
+            self.found_match = false;
             self.message.clear();
             return;
         }
         let needle: Vec<char> = self.search.chars().collect();
-        let matches: Vec<usize> = self
+        let mut matches = self
             .chars
             .windows(needle.len())
             .enumerate()
-            .filter_map(|(i, w)| (w == needle).then_some(i))
-            .collect();
-        if matches.is_empty() {
+            .filter_map(|(i, w)| (w == needle).then_some(i));
+        let Some(first) = matches.next() else {
+            self.found_match = false;
             self.message = "No matches".into();
             return;
-        }
-        self.cursor = matches
-            .iter()
-            .find(|&&i| i > self.cursor)
-            .copied()
-            .unwrap_or(matches[0]);
+        };
+        let from = self.cursor + usize::from(self.found_match);
+        self.cursor = std::iter::once(first)
+            .chain(matches)
+            .find(|&i| i >= from)
+            .unwrap_or(first);
+        self.found_match = true;
         self.message.clear();
+    }
+
+    fn editor_text(&self, rows: &[Range<usize>]) -> Text<'static> {
+        let highlighting = self.mode == Mode::Find && self.found_match;
+        let match_end = if highlighting {
+            self.cursor + self.search.chars().count()
+        } else {
+            self.cursor
+        };
+        Text::from(
+            rows.iter()
+                .map(|range| {
+                    let line = &self.chars[range.clone()];
+                    let visible = line.strip_suffix(&['\r']).unwrap_or(line);
+                    let start = self.cursor.saturating_sub(range.start).min(visible.len());
+                    let stop = match_end.saturating_sub(range.start).min(visible.len());
+                    if start == stop {
+                        return Line::raw(visible.iter().collect::<String>());
+                    }
+                    Line::from(vec![
+                        Span::raw(visible[..start].iter().collect::<String>()),
+                        Span::styled(
+                            visible[start..stop].iter().collect::<String>(),
+                            Style::default().add_modifier(Modifier::REVERSED),
+                        ),
+                        Span::raw(visible[stop..].iter().collect::<String>()),
+                    ])
+                })
+                .collect::<Vec<_>>(),
+        )
     }
 
     fn open_file(&mut self, kind: FileType, from_exit: bool) {
@@ -476,7 +481,7 @@ impl App {
         from_exit
     }
 }
-fn key(app: &mut App, key: KeyEvent, width: Option<u32>) -> bool {
+fn key(app: &mut App, key: KeyEvent) -> bool {
     if key.kind != KeyEventKind::Press && key.kind != KeyEventKind::Repeat {
         return false;
     }
@@ -602,10 +607,15 @@ fn key(app: &mut App, key: KeyEvent, width: Option<u32>) -> bool {
             KeyCode::Enter => app.find_next(),
             KeyCode::Backspace => {
                 app.search.pop();
+                app.found_match = false;
                 app.message.clear();
             }
-            KeyCode::Char(c) if !ctrl => {
+            KeyCode::Char(c)
+                if !ctrl
+                    && !key.modifiers.intersects(KeyModifiers::ALT | KeyModifiers::SUPER) =>
+            {
                 app.search.push(c);
+                app.found_match = false;
                 app.message.clear();
             }
             _ => {}
@@ -623,6 +633,8 @@ fn key(app: &mut App, key: KeyEvent, width: Option<u32>) -> bool {
             app.single_preview = false;
             app.mode = Mode::Find;
             app.search.clear();
+            app.found_match = false;
+            app.message.clear();
         }
         KeyCode::Char('s') if ctrl && !app.single_preview => app.open_file(FileType::Source, false),
         KeyCode::Char('e') if ctrl && (!app.opts.single || app.single_preview) => {
@@ -632,7 +644,7 @@ fn key(app: &mut App, key: KeyEvent, width: Option<u32>) -> bool {
         KeyCode::Char('n') if ctrl && !app.single_preview => app.insert("\n"),
         KeyCode::Enter if app.single_preview => app.single_preview = false,
         KeyCode::Enter => {
-            app.start(width);
+            app.start();
             if app.opts.single {
                 app.single_preview = true;
             }
@@ -700,9 +712,6 @@ fn areas(
         (a, b)
     };
     (editor, preview_area, latex, message, entry, nav)
-}
-fn preview_width(columns: u16, picker: &Picker) -> u32 {
-    u32::from(columns.saturating_sub(2).max(1)) * u32::from(picker.font_size().width.max(1))
 }
 fn candidate_text(entry: &FileEntry) -> Option<String> {
     entry.candidates.as_ref().map(|candidates| {
@@ -775,22 +784,23 @@ fn message_lines(app: &App, width: u16) -> u16 {
         .clamp(1, usize::from(u16::MAX)) as u16
 }
 fn visible_path(entry: &FileEntry, width: u16) -> (String, u16) {
-    let available = usize::from(width.saturating_sub(15));
+    visible_input(&entry.text, entry.cursor, width.saturating_sub(15))
+}
+
+fn visible_input(text: &[char], cursor: usize, width: u16) -> (String, u16) {
+    let available = usize::from(width);
     if available == 0 {
         return (String::new(), 0);
     }
     let mut start = 0;
-    let mut before: usize = entry.text[..entry.cursor]
-        .iter()
-        .map(|c| c.width().unwrap_or(0))
-        .sum();
-    while before >= available && start < entry.cursor {
-        before = before.saturating_sub(entry.text[start].width().unwrap_or(0));
+    let mut before: usize = text[..cursor].iter().map(|c| c.width().unwrap_or(0)).sum();
+    while before >= available && start < cursor {
+        before = before.saturating_sub(text[start].width().unwrap_or(0));
         start += 1;
     }
     let mut shown = String::new();
     let mut used = 0;
-    for c in &entry.text[start..] {
+    for c in &text[start..] {
         let w = c.width().unwrap_or(0);
         if used + w > available {
             break;
@@ -938,15 +948,10 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
     if editor.width > 0 && editor.height > 0 {
         let block = Block::default().title(" Editor ").borders(Borders::ALL);
         let inner = block.inner(editor);
-        let source = app.source();
-        let (row, _) = app.line_col();
-        let start = app.chars[..app.cursor]
-            .iter()
-            .rposition(|&c| c == '\n')
-            .map_or(0, |i| i + 1);
-        let before: String = app.chars[start..app.cursor].iter().collect();
-        let col = UnicodeWidthStr::width(before.as_str());
         if inner.height > 0 && inner.width > 0 {
+            app.editor_columns = app.opts.soft_wrap.then_some(usize::from(inner.width));
+            let rows = app.editor_rows();
+            let (row, mut col) = app.editor_position(&rows);
             let (mut sy, mut sx) = (
                 usize::from(app.edit_scroll.0),
                 usize::from(app.edit_scroll.1),
@@ -956,7 +961,10 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
             } else if row >= sy + usize::from(inner.height) {
                 sy = row + 1 - usize::from(inner.height);
             }
-            if col < sx {
+            if app.editor_columns.is_some() {
+                sx = 0;
+                col = col.min(usize::from(inner.width) - 1);
+            } else if col < sx {
                 sx = col;
             } else if col >= sx + usize::from(inner.width) {
                 sx = col + 1 - usize::from(inner.width);
@@ -966,7 +974,9 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
                 sx.min(u16::MAX as usize) as u16,
             );
             frame.render_widget(
-                Paragraph::new(source).block(block).scroll(app.edit_scroll),
+                Paragraph::new(app.editor_text(&rows))
+                    .block(block)
+                    .scroll(app.edit_scroll),
                 editor,
             );
             if app.mode == Mode::Edit {
@@ -1030,10 +1040,21 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
         message,
     );
     let (field, navigation) = match app.mode {
-        Mode::Find => (
-            format!("Search: {}", app.search),
-            "^G Get Help   ^X Close   ENTER Next",
-        ),
+        Mode::Find => {
+            const PROMPT: &str = "Search: ";
+            let prompt_width = PROMPT.len() as u16;
+            let query: Vec<char> = app
+                .search
+                .chars()
+                .map(|c| if c.is_control() { '↵' } else { c })
+                .collect();
+            let (shown, cursor) =
+                visible_input(&query, query.len(), entry.width.saturating_sub(prompt_width));
+            if entry.height > 0 && entry.width > prompt_width {
+                frame.set_cursor_position((entry.x + prompt_width + cursor, entry.y));
+            }
+            (format!("{PROMPT}{shown}"), "^G Get Help   ^X Close   ENTER Next")
+        }
         Mode::Exit => (
             "Save modified buffer?  Y Yes   N No".into(),
             "^G Get Help   ^X Cancel",
@@ -1122,18 +1143,20 @@ pub(crate) fn draw_resize(frame: &mut ratatui::Frame) {
     );
 }
 
-fn handle_event(app: &mut App, event: Event, width: Option<u32>, too_small: bool) -> bool {
+fn handle_event(app: &mut App, event: Event, too_small: bool) -> bool {
     if too_small {
         return false;
     }
     match event {
-        Event::Key(k) => key(app, k, width),
+        Event::Key(k) => key(app, k),
         Event::Paste(s) if app.help.is_none() && app.mode == Mode::Edit && !app.single_preview => {
             app.insert(&s.replace("\r\n", "\n").replace('\r', "\n"));
             false
         }
         Event::Paste(s) if app.help.is_none() && app.mode == Mode::Find => {
             app.search.push_str(&s);
+            app.found_match = false;
+            app.message.clear();
             false
         }
         Event::Paste(s) if app.help.is_none() && app.mode == Mode::File => {
@@ -1180,26 +1203,17 @@ pub fn run(
                 app.finish();
                 terminal.draw(draw_resize)?;
                 if event::poll(Duration::from_millis(30))? {
-                    handle_event(&mut app, event::read()?, None, true);
+                    handle_event(&mut app, event::read()?, true);
                 }
                 continue;
             }
-            let width = picker
-                .as_ref()
-                .map(|picker| preview_width(size.width, picker));
             app.finish();
-            if let Some(width) = width {
-                app.finish_reflow(width);
-            }
             if app.deadline.is_some_and(|d| Instant::now() >= d) {
-                app.start(width);
-            }
-            if let Some(width) = width {
-                app.schedule_reflow(width);
+                app.start();
             }
             terminal.draw(|f| draw(f, &mut app, picker.as_ref()))?;
             if event::poll(Duration::from_millis(30))?
-                && handle_event(&mut app, event::read()?, width, false)
+                && handle_event(&mut app, event::read()?, false)
             {
                 break;
             }
@@ -1207,9 +1221,6 @@ pub fn run(
         Ok(())
     })();
     if let Some(job) = app.job.take() {
-        job.cancel();
-    }
-    if let Some(job) = app.reflow_job.take() {
         job.cancel();
     }
     let _ = execute!(io::stdout(), DisableBracketedPaste);
@@ -1224,7 +1235,7 @@ pub fn run(
 mod tests {
     use super::*;
     fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> bool {
-        key(app, KeyEvent::new(code, modifiers), Some(400))
+        key(app, KeyEvent::new(code, modifiers))
     }
     fn path(app: &mut App, path: &std::path::Path) {
         let entry = app.file_entry.as_mut().unwrap();
@@ -1247,7 +1258,6 @@ mod tests {
         assert!(!handle_event(
             &mut app,
             Event::Paste("unexpected".into()),
-            Some(400),
             false
         ));
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
@@ -1302,11 +1312,10 @@ mod tests {
         app.open_file(FileType::Source, false);
         let path = app.file_entry.as_ref().unwrap().path();
         let event = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(!handle_event(&mut app, event, None, true));
+        assert!(!handle_event(&mut app, event, true));
         assert!(!handle_event(
             &mut app,
             Event::Paste("lost".into()),
-            None,
             true
         ));
         assert!(app.mode == Mode::File);
@@ -1331,7 +1340,7 @@ mod tests {
         let mut app = App::new(Options::default(), String::new());
         app.insert("x\ny x");
         app.vertical(false);
-        assert_eq!(app.line_col(), (0, 1));
+        assert_eq!(app.editor_position(&app.editor_rows()), (0, 1));
         app.search = "x".into();
         app.find_next();
         assert_eq!(app.cursor, 4);
@@ -1340,6 +1349,57 @@ mod tests {
         app.search = "missing".into();
         app.find_next();
         assert_eq!(app.message, "No matches");
+    }
+
+    #[test]
+    fn find_focuses_the_query_and_highlights_the_first_match() {
+        let mut app = App::new(Options::default(), "x\ny x".into());
+        press(&mut app, KeyCode::Char('f'), KeyModifiers::CONTROL);
+        press(&mut app, KeyCode::Char('x'), KeyModifiers::NONE);
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(app.cursor, 0);
+
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app, None)).unwrap();
+        let cursor = terminal.get_cursor_position().unwrap();
+        let buffer = terminal.backend().buffer();
+        assert_eq!(cursor.x, 9);
+        assert_eq!(buffer[(0, cursor.y)].symbol(), "S");
+        assert!(buffer[(1, 1)].modifier.contains(Modifier::REVERSED));
+
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(app.cursor, 4);
+        press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
+        assert!(app.mode == Mode::Edit);
+        assert_eq!(app.cursor, 4);
+    }
+
+    #[test]
+    fn wrap_mode_soft_wraps_pasted_source_and_moves_across_display_rows() {
+        let mut app = App::new(
+            Options { soft_wrap: true, ..Options::default() },
+            String::new(),
+        );
+        let source = format!(r"\begin{{aligned}}F &= {}x\end{{aligned}}", r"x_i + ".repeat(42));
+        handle_event(&mut app, Event::Paste(source.clone()), false);
+
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app, None)).unwrap();
+        let rows = app.editor_rows();
+        let (last, _) = app.editor_position(&rows);
+        assert!(last >= 3);
+        assert_eq!(app.edit_scroll.1, 0);
+        assert_eq!(app.source(), source);
+
+        press(&mut app, KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(app.editor_position(&rows).0, last - 1);
+        let insertion = app.cursor;
+        press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
+        let mut expected = source;
+        expected.insert(insertion, 'y');
+        assert_eq!(app.source(), expected);
     }
     #[test]
     fn status_tracks_retained_result_and_edits() {
@@ -1355,29 +1415,6 @@ mod tests {
         assert_eq!(app.status(), "Outdated");
     }
     #[test]
-    fn reflow_preserves_retained_source_and_current_failure() {
-        let mut app = App::new(
-            Options {
-                breaking: true,
-                ..Options::default()
-            },
-            "new".into(),
-        );
-        app.retained = Some("old".into());
-        app.render_width = Some(640);
-        app.failed = true;
-        app.diagnostic = "current render failed".into();
-        app.apply_reflow("old", 800, 800, DynamicImage::new_rgba8(2, 2));
-        assert_eq!(app.render_width, Some(800));
-        assert_eq!(app.retained.as_deref(), Some("old"));
-        assert_eq!(app.source(), "new");
-        assert_eq!(app.status(), "Failed");
-        assert_eq!(app.diagnostic, "current render failed");
-        app.apply_reflow("old", 900, 1000, DynamicImage::new_rgba8(3, 3));
-        app.apply_reflow("superseded", 1000, 1000, DynamicImage::new_rgba8(3, 3));
-        assert_eq!(app.render_width, Some(800));
-    }
-    #[test]
     fn preview_does_not_edit_source() {
         let mut app = App::new(
             Options {
@@ -1390,7 +1427,6 @@ mod tests {
         key(
             &mut app,
             KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
-            Some(100),
         );
         assert_eq!(app.source(), "x");
     }
@@ -1488,10 +1524,9 @@ mod tests {
         press(&mut app, KeyCode::Char('p'), KeyModifiers::NONE);
         assert!(app.mode == Mode::Export);
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
-        let rendered = render::png(source, None).unwrap();
+        let rendered = render::png(source).unwrap();
         app.apply_render(
             source.into(),
-            None,
             &rendered,
             "First nonfatal warning\nSecond nonfatal warning".into(),
         );

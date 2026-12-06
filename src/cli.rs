@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 
-pub const HELP: &str = "Usage: rateq [OPTIONS] [FILE]\n\nOpen and edit a LaTeX math fragment.\n\nOptions:\n  -r, --resume   Reopen the last source file saved through RaTeQ\n  -l, --live     Render after 300 ms without source edits\n  -s, --single   Show one window at a time\n  -b, --break    Break long equations into preview lines\n  -h, --help     Show CLI help\n  -v, --version  Show version\n\nWith no options, start an unnamed source in manual, double-window mode.\nLong equations scroll by default; --break enables preview line breaks.\nEnter renders immediately in manual and live modes.\nLive and single-window modes cannot be combined.\nResume cannot be combined with FILE.\nRun help on its own with rateq -h, or version on its own with rateq -v.";
+pub const HELP: &str = "Usage: rateq [OPTIONS] [FILE]\n\nOpen and edit a LaTeX math fragment.\n\nOptions:\n  -r, --resume   Reopen the last source file saved through RaTeQ\n  -l, --live     Render after 300 ms without source edits\n  -s, --single   Show one window at a time\n  -w, --wrap    Wrap long lines in the Editor.\n  -h, --help     Show CLI help\n  -v, --version  Show version\n\nWith no options, start an unnamed source in manual, double-window mode.\nEnter renders immediately in manual and live modes.\nLive and single-window modes cannot be combined.\nResume cannot be combined with FILE.\nRun help on its own with rateq -h, or version on its own with rateq -v.";
 #[derive(Default, Debug)]
 pub struct Options {
     pub live: bool,
     pub single: bool,
-    pub breaking: bool,
+    pub soft_wrap: bool,
     pub resume: bool,
     pub file: Option<PathBuf>,
 }
@@ -66,7 +66,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             match flag.as_str() {
                 "-l" | "--live" => opt.live = true,
                 "-s" | "--single" => opt.single = true,
-                "-b" | "--break" => opt.breaking = true,
+                "-w" | "--wrap" => opt.soft_wrap = true,
                 "-r" | "--resume" => opt.resume = true,
                 s if s.starts_with('-') && s != "-" => {
                     return Err(format!("Error 402: Unknown option: {s}"))
@@ -96,6 +96,20 @@ mod tests {
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
     }
+
+    #[test]
+    fn wrap_flags_replace_break_flags() {
+        for flag in ["-w", "--wrap", "-sw"] {
+            assert!(matches!(parse(&args(&[flag])), Ok(Command::Run(opts)) if opts.soft_wrap));
+        }
+        for flag in ["-b", "--break"] {
+            assert_eq!(
+                parse(&args(&[flag])).err().unwrap(),
+                format!("Error 402: Unknown option: {flag}")
+            );
+        }
+    }
+
     #[test]
     fn validates_priority_and_modes() {
         assert!(parse(&args(&["--help", "--bad"]))
