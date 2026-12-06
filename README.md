@@ -21,9 +21,9 @@ Pressing Enter renders the formula and switches to Preview. Pressing Enter again
 
 Download the prebuilt archive for the target platform from [Releases](https://github.com/suzuha-takaki/RaTeQ/releases).
 
-- **macOS (Apple Silicon):** `rateq-1.0.0-beta.1-macos-arm64.tar.gz`
-- **Linux (ARM64):** `rateq-1.0.0-beta.1-linux-arm64.tar.gz`
-- **Linux (x86_64):** `rateq-1.0.0-rc.1-linux-x86_64.tar.gz`
+- **macOS (Apple Silicon)**
+- **Linux (ARM64)**
+- **Linux (x86_64)**
 
 Extract the archive and run the binary:
 
