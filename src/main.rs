@@ -31,16 +31,12 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Internal subprocess keeps expensive rendering cancellable without blocking input.
     if args.first().is_some_and(|a| a == "--internal-render") {
-        let width = args
-            .get(1)
-            .and_then(|s| s.parse::<u32>().ok())
-            .filter(|&w| w > 0);
         let mut source = String::new();
         io::stdin()
             .read_to_string(&mut source)
             .map_err(|e| e.to_string())?;
         io::stdout()
-            .write_all(&render::png(&source, width)?)
+            .write_all(&render::png(&source)?)
             .map_err(|e| e.to_string())?;
         return Ok(());
     }

@@ -258,6 +258,12 @@ fn renders_and_exports_without_terminal_graphics() {
         terminal.expect("Warning 301: Preview graphics support is unconfirmed.");
         terminal.expect("Selected graphics protocol: unavailable");
         terminal.send(b"\r");
+        terminal.expect("^F Find");
+        terminal.send(b"\x06"); // Ctrl+F
+        terminal.expect("Search:");
+        terminal.send(b"missing\r");
+        terminal.expect("No matches");
+        terminal.send(b"\x18"); // Ctrl+X closes Find
         if single {
             terminal.expect("ENTER Preview");
             terminal.send(b"\r");

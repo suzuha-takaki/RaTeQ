@@ -10,7 +10,7 @@ When saving or exporting, Enter acknowledges warnings and submits a valid path. 
 | `-r` | `--resume` | Reopen the last saved source file |
 | `-l` | `--live` | Live Rendering mode |
 | `-s` | `--single` | Single Window (Editor/Preview) |
-| `-b` | `--break` | Wrap long equations in Preview before top-level `+` signs. Equations with explicit top-level line breaks keep their layout, and remaining overflow can be scrolled. |
+| `-w` | `--wrap` | Soft-wrap long lines in the Editor. |
 | `-h` | `--help` | Print CLI usage |
 | `-v` | `--version` | Print RaTeQ version|
 
@@ -67,7 +67,7 @@ A Resume request without prior approval offers default locations, a custom data 
 | Ctrl+N || Newline |
 | Enter | in double window |  Render preview |
 | Enter | in single window| Switch to/from Editor/Preview |
-| Ctrl+F | in Editor | Open Find. Enter moves to the next literal, case-sensitive match and wraps at the end. |
+| Ctrl+F | in Editor | Open Find. Enter highlights a literal, case-sensitive match and cycles through matches. |
 | Ctrl+S | in Editor or double-window mode | Save source |
 | Ctrl+E | in Preview or double-window mode | Open export. Choose P for PNG or S for SVG. |
 | Ctrl+X || Exit editor |

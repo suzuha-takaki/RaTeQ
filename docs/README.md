@@ -53,7 +53,6 @@ Display severity alongside the code, as in `Error 409` or `Warning 509`. When th
 ## Rendering and export
 
 - **Keep the last successful result.** Preserve its source snapshot and Preview while a new render is pending or has failed. Editing cancels the in-flight source render and clears its diagnostics. In live mode, the typing delay starts again.
-- **Keep Preview reflow separate.** Reflow uses the retained snapshot and current width. A late reflow must leave a newer result and its source-render status intact.
 - **Export from the retained source.** Save writes the current editor text. PNG/SVG export renders the retained snapshot with its original layout, including when the terminal cannot display Preview. [303](messages.md#code-303) · [409](messages.md#code-409)
 - **Preserve output appearance.** Preview has a white background and uses half the PNG export scale in each dimension. PNG export is transparent. SVG embeds glyph outlines for use without installed math fonts.
 - **Keep diagnostics with the render that produced them.** Show renderer diagnostics, including warnings emitted on success, in the LaTeX message bar. A successful result with warnings is `Current` while it matches the source. Numbered application diagnostics follow the [message catalog](messages.md).
