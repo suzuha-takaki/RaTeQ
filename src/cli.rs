@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-pub const HELP: &str = "Usage: rateq [OPTIONS] [FILE]\n\nOpen and edit a LaTeX math fragment.\n\nOptions:\n  -r, --resume   Reopen the last source file saved through RaTeQ\n  -l, --live     Render after 300 ms without source edits\n  -s, --single   Show one window at a time\n  -w, --wrap    Wrap long lines in the Editor.\n  -h, --help     Show CLI help\n  -v, --version  Show version\n\nWith no options, start an unnamed source in manual, double-window mode.\nEnter renders immediately in manual and live modes.\nLive and single-window modes cannot be combined.\nResume cannot be combined with FILE.\nRun help on its own with rateq -h, or version on its own with rateq -v.";
+pub const HELP: &str = "Usage: rateq [OPTIONS] [FILE]\n\nOpen and edit a LaTeX math fragment.\n\nOptions:\n  -r, --resume   Reopen the last source file saved through RaTeQ\n  -l, --live     Render after 300 ms without source edits\n  -s, --single   Show one window at a time\n  -w, --wrap    Wrap long lines in the Editor.\n  -h, --help     Show CLI help\n  -v, --version  Show version\n\nWith no options, start an unnamed source in manual, double-window mode.\nTab renders immediately in manual and live modes.\nLive and single-window modes cannot be combined.\nResume cannot be combined with FILE.\nRun help on its own with rateq -h, or version on its own with rateq -v.";
 #[derive(Default, Debug)]
 pub struct Options {
     pub live: bool,
