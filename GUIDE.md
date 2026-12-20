@@ -29,9 +29,9 @@ RaTeQ requires a terminal of at least 80 columns by 24 rows.
 
 > In Live Rendering Mode, the Preview window will render 300 ms after the last source edit.
 
-> Press Enter to render immediately in double-window mode, including during live rendering.
+> Press Tab to render immediately in double-window mode, including during live rendering.
 
-> In single-window mode, Enter renders and opens Preview from the Editor. In Preview, Enter returns to the Editor.
+> In single-window mode, Tab renders and opens Preview from the Editor. In Preview, Tab returns to the Editor.
 
 ## Open source file
 
@@ -64,16 +64,16 @@ A Resume request without prior approval offers default locations, a custom data 
 | Key || Action |
 |---|---|---|
 | ↑ ↓ ← → || Move cursor in the Editor window |
-| Ctrl+N || Newline |
-| Enter | in double window |  Render preview |
-| Enter | in single window| Switch to/from Editor/Preview |
+| Enter | in Editor | Insert a newline |
+| Tab | in double window | Render preview |
+| Tab | in single window | Switch between Editor and Preview |
 | Ctrl+F | in Editor | Open Find. Enter highlights a literal, case-sensitive match and cycles through matches. |
 | Ctrl+S | in Editor or double-window mode | Save source |
 | Ctrl+E | in Preview or double-window mode | Open export. Choose P for PNG or S for SVG. |
 | Ctrl+X || Exit editor |
 | Ctrl+G || Open Help |
 
-In the Editor, Tab inserts a space and pasting can insert multiple lines.
+In the Editor, you can paste multiple lines.
 
 ### Render Status
 

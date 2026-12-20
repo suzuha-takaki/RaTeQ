@@ -641,9 +641,9 @@ fn key(app: &mut App, key: KeyEvent) -> bool {
             app.mode = Mode::Export;
             app.message.clear();
         }
-        KeyCode::Char('n') if ctrl && !app.single_preview => app.insert("\n"),
-        KeyCode::Enter if app.single_preview => app.single_preview = false,
-        KeyCode::Enter => {
+        KeyCode::Enter if !app.single_preview => app.insert("\n"),
+        KeyCode::Tab if app.single_preview => app.single_preview = false,
+        KeyCode::Tab => {
             app.start();
             if app.opts.single {
                 app.single_preview = true;
@@ -670,7 +670,6 @@ fn key(app: &mut App, key: KeyEvent) -> bool {
             app.chars.remove(app.cursor);
             app.changed();
         }
-        KeyCode::Tab if !app.single_preview => app.insert(" "),
         KeyCode::Char(c)
             if !ctrl
                 && !key
@@ -817,7 +816,7 @@ fn help_text(app: &App) -> String {
         Mode::Edit if app.single_preview => {
             lines.extend([
                 "Preview",
-                "Enter          Return to the editor",
+                "Tab            Return to the editor",
                 "Arrow keys     Scroll the preview",
                 "Page Up/Down   Scroll the preview vertically",
                 "Ctrl+Home/End  Scroll the preview horizontally",
@@ -829,14 +828,13 @@ fn help_text(app: &App) -> String {
             lines.extend([
                 "Editor",
                 "Arrow keys     Move the cursor",
-                "Ctrl+N         Insert a newline",
-                "Tab            Insert a space",
+                "Enter          Insert a newline",
                 "Backspace/Del  Delete text",
             ]);
             lines.push(if app.opts.single {
-                "Enter          Render and show the preview"
+                "Tab            Render and show the preview"
             } else {
-                "Enter          Render the current source"
+                "Tab            Render the current source"
             });
             lines.extend(["Ctrl+F         Find text", "Ctrl+S         Save the source"]);
             if !app.opts.single {
@@ -1017,7 +1015,7 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
                     );
                 }
             } else if !app.opts.live && app.job.is_none() && !app.failed {
-                frame.render_widget(Paragraph::new("PRESS ENTER TO SEE PREVIEW"), inner);
+                frame.render_widget(Paragraph::new("PRESS TAB TO SEE PREVIEW"), inner);
             }
         } else {
             frame.render_widget(
@@ -1085,11 +1083,11 @@ fn draw(frame: &mut ratatui::Frame, app: &mut App, picker: Option<&Picker>) {
         Mode::Edit => (
             String::new(),
             if app.single_preview {
-                "^G Get Help   ENTER Editor   ^E Export   ^X Exit"
+                "^G Get Help   TAB Editor   ^E Export   ^X Exit"
             } else if app.opts.single {
-                "^G Get Help   ENTER Preview   ^F Find   ^S Save   ^X Exit"
+                "^G Get Help   TAB Preview   ^F Find   ^S Save   ^X Exit"
             } else {
-                "^G Get Help   ENTER Render   ^F Find   ^S Save   ^E Export   ^X Exit"
+                "^G Get Help   TAB Render   ^F Find   ^S Save   ^E Export   ^X Exit"
             },
         ),
     };
@@ -1301,6 +1299,24 @@ mod tests {
         press(&mut app, KeyCode::Char('x'), KeyModifiers::CONTROL);
         assert!(app.single_preview);
         assert!(app.help.is_none());
+    }
+
+    #[test]
+    fn enter_inserts_a_newline_only_in_the_editor() {
+        let mut app = App::new(Options::default(), "xy".into());
+        app.cursor = 1;
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(app.source(), "x\ny");
+        assert!(app.job.is_none());
+
+        app.opts.single = true;
+        app.single_preview = true;
+        press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(app.single_preview);
+        assert_eq!(app.source(), "x\ny");
+        press(&mut app, KeyCode::Tab, KeyModifiers::NONE);
+        assert!(!app.single_preview);
+        assert_eq!(app.source(), "x\ny");
     }
 
     #[test]

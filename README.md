@@ -4,14 +4,14 @@ RaTeQ is a terminal editor for LaTeX math fragments on macOS/Linux, with a live 
 
 Users can export source file as well as rendered output in PNG/SVG formats.
 > **Status:** Active development.
-> **[v1.1.0](https://github.com/suzuha-takaki/RaTeQ/tree/v1.1.0)** is now available. See [Releases](https://github.com/suzuha-takaki/RaTeQ/releases) for more detail.
+> **[v1.2.0](https://github.com/suzuha-takaki/RaTeQ/tree/v1.2.0)** is now available. See [Releases](https://github.com/suzuha-takaki/RaTeQ/releases) for more detail.
 
 ### Double-window mode
 
 ![Maxwell’s equations in double-window mode with the export chooser open](assets/screenshots/maxwell.png)
 
 ### Single-window mode
-Pressing Enter renders the formula and switches to Preview. Pressing Enter again switches it back to Editor
+Press **Tab** to render the formula and open Preview. Press **Tab** again to return to the Editor.
 
 | Editor (`--wrap` enabled) | Preview |
 |---|---|
@@ -31,7 +31,7 @@ Extract the archive and run the binary:
 ./rateq
 ```
 
-Press **Ctrl+G** for contextual Help and **Ctrl+X** to return.
+Press **Enter** to insert a newline and **Tab** to render. Press **Ctrl+G** for contextual Help and **Ctrl+X** to return.
 
 > RaTeQ has different settings for different workflows.
 See the [User Guide](GUIDE.md) for more specifics.

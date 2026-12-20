@@ -265,12 +265,12 @@ fn renders_and_exports_without_terminal_graphics() {
         terminal.expect("No matches");
         terminal.send(b"\x18"); // Ctrl+X closes Find
         if single {
-            terminal.expect("ENTER Preview");
-            terminal.send(b"\r");
+            terminal.expect("TAB Preview");
+            terminal.send(b"\t");
         }
         terminal.expect("This terminal does not support preview graphics.");
         if !single {
-            terminal.send(b"\r");
+            terminal.send(b"\t");
         }
         terminal.expect("Current");
 
