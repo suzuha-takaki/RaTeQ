@@ -47,7 +47,7 @@ impl Files {
             cwd,
             current: launch.clone(),
             launch,
-            unnamed_stem: generated_stem(include_str!("../assets/names.toml")),
+            unnamed_stem: rateq_core::generated_stem(fastrand::u64(..)),
             acknowledged: Default::default(),
         }
     }
@@ -157,31 +157,6 @@ impl Files {
     }
 }
 
-fn generated_stem(source: &str) -> String {
-    let table: toml::Table = source
-        .parse()
-        .expect("invalid embedded filename word lists");
-    let words = |key: &str| -> Vec<&str> {
-        table
-            .get(key)
-            .and_then(toml::Value::as_array)
-            .expect("filename word list must be an array")
-            .iter()
-            .map(|v| v.as_str().expect("filename words must be strings"))
-            .collect()
-    };
-    let first = words("first");
-    let second = words("second");
-    if first.is_empty() || second.is_empty() {
-        "equation".to_owned()
-    } else {
-        format!(
-            "{}-{}",
-            first[fastrand::usize(..first.len())],
-            second[fastrand::usize(..second.len())]
-        )
-    }
-}
 fn absolute(cwd: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()
@@ -222,27 +197,6 @@ pub fn common_prefix(values: &[(String, bool)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn generated_stem_uses_both_lists_and_falls_back_for_empty_lists() {
-        assert_eq!(
-            generated_stem("first = ['silver']\nsecond = ['fox']"),
-            "silver-fox"
-        );
-        assert_eq!(generated_stem("first = []\nsecond = ['fox']"), "equation");
-        assert_eq!(
-            generated_stem("first = ['silver']\nsecond = []"),
-            "equation"
-        );
-        let embedded = include_str!("../assets/names.toml");
-        let table: toml::Table = embedded.parse().unwrap();
-        for key in ["first", "second"] {
-            assert!(table[key]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|v| v.as_str().is_some()));
-        }
-    }
     #[test]
     fn unnamed_session_reuses_stem_for_source_and_exports() {
         let cwd = std::env::temp_dir();
