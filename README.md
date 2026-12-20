@@ -45,6 +45,10 @@ If it cannot confirm support and has no known compatible alternative, it shows a
 
 Rendering and PNG/SVG export remain available even when the terminal cannot display Preview. In the current source build, the Preview window explains when image display is unavailable.
 
+## Development
+
+See the [developer guide](docs/README.md) for build and test instructions and [rateq-core](crates/rateq-core/README.md) for the rendering library shared with RaTeQ Web.
+
 ## Acknowledgements
 
 I'd like to thank the maintainers and contributors of:
