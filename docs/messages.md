@@ -59,7 +59,7 @@ Use Up/Down to scroll the startup report. The copyable template lists the RaTeQ 
 
 ## Rendering LaTeX
 
-When Enter starts a render or live rendering runs after a pause in editing, diagnostics appear in the bar labeled `LaTeX:`. RaTeQ shows the renderer's text there without a RaTeQ diagnostic ID. For example, an unrecognized command can produce `ParseError at position 0: Undefined control sequence: \notarealcommand`. A failed render leaves the last successful result available. Any warnings the renderer emits on success appear in the same bar.
+When Tab starts a render or live rendering runs after a pause in editing, diagnostics appear in the bar labeled `LaTeX:`. RaTeQ shows the renderer's text there without a RaTeQ diagnostic ID. For example, an unrecognized command can produce `ParseError at position 0: Undefined control sequence: \notarealcommand`. A failed render leaves the last successful result available. Any warnings the renderer emits on success appear in the same bar.
 
 If RaTeX reports an error while generating PNG or SVG, its text appears in the RaTeQ message bar after the export path is submitted. File entry stays open. For syntax and supported commands, consult [RaTeX's documentation](https://github.com/erweixin/RaTeX#what-it-renders).
 
