@@ -1074,13 +1074,21 @@ dependencies = [
  "libc",
  "ratatui",
  "ratatui-image",
+ "rateq-core",
+ "unicode-width",
+]
+
+[[package]]
+name = "rateq-core"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
  "ratex-layout",
  "ratex-parser",
  "ratex-render",
  "ratex-svg",
  "ratex-types",
  "toml",
- "unicode-width",
 ]
 
 [[package]]

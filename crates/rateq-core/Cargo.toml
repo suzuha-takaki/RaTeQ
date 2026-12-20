@@ -1,0 +1,19 @@
+[package]
+name = "rateq-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[features]
+png = ["dep:ratex-render"]
+
+[dependencies]
+ratex-layout = "=0.1.16"
+ratex-parser = "=0.1.16"
+ratex-types = "=0.1.16"
+ratex-render = { optional = true, version = "=0.1.16", features = ["embed-fonts"] }
+ratex-svg = { version = "=0.1.16", features = ["embed-fonts"] }
+fastrand = "2.5.0"
+
+[build-dependencies]
+toml = { version = "1.2.1", default-features = false, features = ["parse", "serde", "std"] }

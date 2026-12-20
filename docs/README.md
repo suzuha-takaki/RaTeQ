@@ -10,11 +10,11 @@ Run from the repository root with Rust and Cargo installed.
 
 ```sh
 cargo run --locked -- equation.txt
-cargo test --locked
+cargo test --locked --workspace
 cargo build --release --locked
 ```
 
-`cargo test --locked` includes the Preview smoke test on macOS and Linux. It runs the Cargo-built binary in a pseudo-terminal without graphics and checks the startup warning, Preview status, PNG/SVG export, and clean exit in both window modes. [Smoke test](../tests/preview_smoke.rs)
+`cargo test --locked --workspace` includes the Preview smoke test on macOS and Linux. It runs the Cargo-built binary in a pseudo-terminal without graphics and checks the startup warning, Preview status, PNG/SVG export, and clean exit in both window modes. [Smoke test](../tests/preview_smoke.rs)
 
 To run the same check against an extracted release binary from the current source, pass its path through `RATEQ_SMOKE_BINARY`.
 
@@ -29,7 +29,8 @@ RATEQ_SMOKE_BINARY=/path/to/rateq cargo test --locked --test preview_smoke
 | CLI flags, startup order, and source loading | [cli.rs](../src/cli.rs), [main.rs](../src/main.rs) |
 | Editor actions, dialogs, Help, and render jobs | [ui.rs](../src/ui.rs) |
 | Paths, naming, completion, and validation | [files.rs](../src/files.rs), [names.toml](../assets/names.toml) |
-| LaTeX parsing, layout, and PNG/SVG output | [render.rs](../src/render.rs) |
+| Shared math layout and SVG/PNG rendering | [rateq-core](../crates/rateq-core/README.md), [lib.rs](../crates/rateq-core/src/lib.rs) |
+| Terminal preview background and renderer re-exports | [render.rs](../src/render.rs) |
 | Terminal graphics detection and 301 | [graphics.rs](../src/graphics.rs) |
 | Persistence approval, storage, and resume tests | [setup.rs](../src/setup.rs), [persistence.rs](../src/persistence.rs), [persistence_cli.rs](../tests/persistence_cli.rs) |
 
@@ -54,7 +55,7 @@ Display severity alongside the code, as in `Error 409` or `Warning 509`. When th
 
 - **Keep the last successful result.** Preserve its source snapshot and Preview while a new render is pending or has failed. Editing cancels the in-flight source render and clears its diagnostics. In live mode, the typing delay starts again.
 - **Export from the retained source.** Save writes the current editor text. PNG/SVG export renders the retained snapshot with its original layout, including when the terminal cannot display Preview. [303](messages.md#code-303) · [409](messages.md#code-409)
-- **Preserve output appearance.** Preview has a white background and uses half the PNG export scale in each dimension. PNG export is transparent. SVG embeds glyph outlines for use without installed math fonts.
+- **Preserve output appearance.** Preview has a white background and uses half the PNG export scale in each dimension. PNG export is transparent. SVG embeds outlines for supported math glyphs. Fallback text may require installed fonts.
 - **Keep diagnostics with the render that produced them.** Show renderer diagnostics, including warnings emitted on success, in the LaTeX message bar. A successful result with warnings is `Current` while it matches the source. Numbered application diagnostics follow the [message catalog](messages.md).
 
 ## Terminal graphics
