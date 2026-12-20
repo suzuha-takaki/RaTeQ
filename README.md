@@ -4,7 +4,7 @@ RaTeQ is a terminal editor for LaTeX math fragments on macOS/Linux, with a live 
 
 Users can export source file as well as rendered output in PNG/SVG formats.
 > **Status:** Active development.
-> **[v1.1.0](https://github.com/suzuha-takaki/RaTeQ/tree/v1.1.0)** is now available. See [Releases](https://github.com/suzuha-takaki/RaTeQ/releases) for more detail.
+> **[v1.2.0](https://github.com/suzuha-takaki/RaTeQ/tree/v1.2.0)** is now available. See [Releases](https://github.com/suzuha-takaki/RaTeQ/releases) for more detail.
 
 ### Double-window mode
 
